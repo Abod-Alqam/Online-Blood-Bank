@@ -1,0 +1,145 @@
+
+x-php: &php-common
+  image: online-blood-bank:portfolio
+
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+
+  env_file:
+    - .env
+
+  restart: unless-stopped
+
+  networks:
+    - blood-network
+
+services:
+
+  db:
+    image: mariadb:11.4
+
+    environment:
+      MARIADB_ROOT_PASSWORD: ${DB_PASSWORD:?Run the local setup first}
+
+    volumes:
+      - blood-data:/var/lib/mysql
+      - ./docker/init:/docker-entrypoint-initdb.d:ro
+
+    networks:
+      - blood-network
+
+    restart: unless-stopped
+
+    healthcheck:
+      test:
+        - CMD
+        - healthcheck.sh
+        - --connect
+        - --innodb_initialized
+
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  user-service:
+    <<: *php-common
+
+    command:
+      - php
+      - -S
+      - 0.0.0.0:8001
+      - -t
+      - services/user-service
+      - services/user-service/index.php
+
+    depends_on:
+      db:
+        condition: service_healthy
+
+  blood-service:
+    <<: *php-common
+
+    command:
+      - php
+      - -S
+      - 0.0.0.0:8002
+      - -t
+      - services/blood-service
+      - services/blood-service/index.php
+
+    depends_on:
+      db:
+        condition: service_healthy
+
+  request-service:
+    <<: *php-common
+
+    command:
+      - php
+      - -S
+      - 0.0.0.0:8003
+      - -t
+      - services/request-service
+      - services/request-service/index.php
+
+    depends_on:
+      db:
+        condition: service_healthy
+
+  notification-service:
+    <<: *php-common
+
+    command:
+      - php
+      - -S
+      - 0.0.0.0:8004
+      - -t
+      - services/notification-service
+      - services/notification-service/index.php
+
+    depends_on:
+      db:
+        condition: service_healthy
+
+  notification-worker:
+    <<: *php-common
+    command: ["php", "services/notification-service/worker.php"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  gateway:
+    <<: *php-common
+
+    command:
+      - php
+      - -S
+      - 0.0.0.0:8000
+      - -t
+      - api-gateway
+      - api-gateway/index.php
+
+    depends_on:
+      - user-service
+      - blood-service
+      - request-service
+      - notification-service
+
+  web:
+    <<: *php-common
+
+    ports:
+      - "127.0.0.1:8086:80"
+
+    depends_on:
+      db:
+        condition: service_healthy
+      gateway:
+        condition: service_started
+volumes:
+  blood-data:
+
+networks:
+  blood-network:
+    driver: bridge
