@@ -1,0 +1,9 @@
+.git
+.env
+.env.*
+.vscode
+*.log
+*.sql
+*.zip
+*.bak
+test_curl.php
